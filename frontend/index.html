@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Safe Cracker</title>
+  <link rel="stylesheet" href="./style.css" />
+
+
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Safe Cracker</h1>
+        <div class="sub">Enter a 10-digit combination. The frontend calls your backend and displays attempts + time taken.</div>
+      </div>
+      <div class="pill">API: <code>POST /api/crack_safe/</code></div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <div class="hd">
+          <strong>Crack a safe</strong>
+          <div class="muted" id="apiHint">http://localhost:5000</div>
+        </div>
+        <div class="bd">
+          <div class="row">
+            <div class="field">
+              <div class="icon">🔐</div>
+              <input id="combo" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="e.g. 0800666666" />
+              <div class="help">
+                <span id="hint" class="muted">10 digits only</span>
+                <span id="counter" class="muted">0 / 10</span>
+              </div>
+            </div>
+
+            <button class="btn primary" id="btn">
+              <span id="btnIcon">⚡</span>
+              <span id="btnText">Crack</span>
+            </button>
+
+            <button class="btn" id="copyBtn" disabled>📋 Copy result</button>
+          </div>
+
+          <div id="status" class="status" style="margin-top: 14px;">
+            <div class="msg"><span>Ready.</span></div>
+            <span class="badge">Idle</span>
+          </div>
+
+          <div class="kv">
+            <div class="tile">
+              <div class="k">Attempts</div>
+              <div class="v" id="attempts">—</div>
+            </div>
+            <div class="tile">
+              <div class="k">Time taken</div>
+              <div class="v" id="timeTaken">—</div>
+              <div class="small" id="timeSub">seconds</div>
+            </div>
+          </div>
+
+        
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="hd">
+          <strong>Run history</strong>
+          <button class="btn" id="clearBtn">🧹 Clear</button>
+        </div>
+        <div class="bd">
+          <table>
+            <thead>
+              <tr>
+                <th>Input</th>
+                <th>Attempts</th>
+                <th>Time</th>
+              </tr>
+            </thead>
+            <tbody id="history">
+              <tr><td class="muted" colspan="3">No runs yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = "http://localhost:5000/api/crack_safe/";
+
+    const comboEl = document.getElementById("combo");
+    const btnEl = document.getElementById("btn");
+    const statusEl = document.getElementById("status");
+    const attemptsEl = document.getElementById("attempts");
+    const timeTakenEl = document.getElementById("timeTaken");
+    const timeSubEl = document.getElementById("timeSub");
+    const counterEl = document.getElementById("counter");
+    const hintEl = document.getElementById("hint");
+    const historyEl = document.getElementById("history");
+    const clearBtnEl = document.getElementById("clearBtn");
+    const copyBtnEl = document.getElementById("copyBtn");
+    const btnTextEl = document.getElementById("btnText");
+    const btnIconEl = document.getElementById("btnIcon");
+    const apiHintEl = document.getElementById("apiHint");
+
+    apiHintEl.textContent = new URL(API_URL).origin;
+
+    function setStatus(message, kind, badgeText) {
+      statusEl.className = "status" + (kind ? " " + kind : "");
+      statusEl.querySelector(".msg").innerHTML = `<span>${message}</span>`;
+      statusEl.querySelector(".badge").textContent = badgeText || (kind || "Idle");
+    }
+
+    function sanitizeToDigits(s) {
+      return (s || "").replace(/\D/g, "").slice(0, 10);
+    }
+
+    function isTenDigits(s) {
+      return /^[0-9]{10}$/.test(s);
+    }
+
+    function formatTime(timeTaken, timeTakenMs) {
+      const sec = Number(timeTaken);
+      const ms = Number(timeTakenMs);
+
+      if (!Number.isFinite(sec) || !Number.isFinite(ms)) {
+        return { main: "—", sub: "seconds" };
+      }
+
+      if (ms < 1000) {
+        return { main: `${ms.toFixed(3)} ms`, sub: `${sec.toFixed(6)} seconds` };
+      }
+      return { main: `${(ms / 1000).toFixed(3)} s`, sub: `${ms.toFixed(0)} ms` };
+    }
+
+    function setLoading(isLoading) {
+      btnEl.disabled = isLoading;
+      comboEl.disabled = isLoading;
+      btnIconEl.innerHTML = isLoading ? `<span class="spinner"></span>` : "⚡";
+      btnTextEl.textContent = isLoading ? "Cracking..." : "Crack";
+    }
+
+    function updateCounter() {
+      const v = comboEl.value || "";
+      counterEl.textContent = `${v.length} / 10`;
+      if (v.length === 0) hintEl.textContent = "10 digits only";
+      else if (v.length < 10) hintEl.textContent = "Keep typing…";
+      else hintEl.textContent = "Looks good";
+    }
+
+    function addHistoryRow(input, attempts, timeTaken, timeTakenMs) {
+      const fmt = formatTime(timeTaken, timeTakenMs);
+
+      if (historyEl.children.length === 1 && historyEl.children[0].querySelector("td[colspan]")) {
+        historyEl.innerHTML = "";
+      }
+
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td><code>${input}</code></td>
+        <td>${attempts}</td>
+        <td>${fmt.main}</td>
+      `;
+      historyEl.prepend(tr);
+    }
+
+    function getCopyText(currentInput) {
+      const attempts = attemptsEl.textContent;
+      const timeMain = timeTakenEl.textContent;
+      const timeSub = timeSubEl.textContent;
+      return `Safe Cracker Result
+Input: ${currentInput}
+Attempts: ${attempts}
+Time: ${timeMain} (${timeSub})
+Endpoint: ${API_URL}`;
+    }
+
+    async function crack() {
+      const input = sanitizeToDigits(comboEl.value.trim());
+      comboEl.value = input;
+      updateCounter();
+
+      attemptsEl.textContent = "—";
+      timeTakenEl.textContent = "—";
+      timeSubEl.textContent = "seconds";
+      copyBtnEl.disabled = true;
+
+      if (!isTenDigits(input)) {
+        setStatus("Please enter exactly 10 digits (0-9).", "err", "Invalid");
+        return;
+      }
+
+      setLoading(true);
+      setStatus("Sending request to backend…", "", "Working");
+
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ actual_combination: input })
+        });
+
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+          const msg = data?.error || `Request failed (HTTP ${res.status})`;
+          setStatus(msg, "err", "Error");
+          return;
+        }
+
+        const attempts = data.attempts;
+        const timeTaken = data.time_taken;
+        const timeTakenMs = data.time_taken_ms;
+
+        attemptsEl.textContent = String(attempts);
+        const fmt = formatTime(timeTaken, timeTakenMs);
+        timeTakenEl.textContent = fmt.main;
+        timeSubEl.textContent = fmt.sub;
+
+        setStatus("Done. Results updated.", "ok", "Success");
+        addHistoryRow(input, attempts, timeTaken, timeTakenMs);
+
+        copyBtnEl.disabled = false;
+        copyBtnEl.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(getCopyText(input));
+            setStatus("Copied result to clipboard.", "ok", "Copied");
+            setTimeout(() => setStatus("Ready.", "", "Idle"), 1200);
+          } catch {
+            setStatus("Could not copy (browser blocked clipboard).", "err", "Error");
+          }
+        };
+      } catch (e) {
+        setStatus("Could not reach backend. Is Flask running on port 5000?", "err", "Offline");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    comboEl.addEventListener("input", () => {
+      const clean = sanitizeToDigits(comboEl.value);
+      if (comboEl.value !== clean) comboEl.value = clean;
+      updateCounter();
+    });
+
+    comboEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") crack();
+    });
+
+    btnEl.addEventListener("click", crack);
+
+    clearBtnEl.addEventListener("click", () => {
+      historyEl.innerHTML = `<tr><td class="muted" colspan="3">No runs yet.</td></tr>`;
+      setStatus("History cleared.", "", "Idle");
+    });
+
+    updateCounter();
+    setStatus("Ready.", "", "Idle");
+  </script>
+</body>
+</html>
